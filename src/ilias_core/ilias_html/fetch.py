@@ -16,8 +16,9 @@ dieser Reihenfolge (Spec §7/§13.7):
 5. sonst URL/HTML an den Parser.
 
 Zusätzlich: harte Obergrenze ``ILIAS_CLI_MAX_REQUESTS`` (Default 300) -> Exit 5
-``crawl_limit`` ohne Teilausgabe. Offline-Objekte sind nur ``visible: false``,
-kein Seitenfehler.
+``crawl_limit`` ohne Teilausgabe; harte Byte-Obergrenze ``ILIAS_CLI_MAX_RESPONSE_BYTES``
+(Default 10 MiB) pro Abruf -> Exit 5 ``response_too_large`` ohne Teilausgabe (SEC-25).
+Offline-Objekte sind nur ``visible: false``, kein Seitenfehler.
 """
 
 from __future__ import annotations
@@ -38,6 +39,7 @@ from ..errors import (
     NotLoggedInError,
     ParserError,
     PermissionDeniedError,
+    ResponseTooLargeError,
     SessionExpiredError,
 )
 from ..http import DEFAULT_TIMEOUT, user_agent
@@ -45,6 +47,7 @@ from ..session import SessionStore
 
 DEFAULT_REQUEST_INTERVAL = 1.0
 DEFAULT_MAX_REQUESTS = 300
+DEFAULT_MAX_RESPONSE_BYTES = 10 * 1024 * 1024
 MAX_REDIRECTS = 10
 
 
@@ -176,6 +179,7 @@ class Fetcher:
         self.key = config.instance
         self.request_count = 0
         self.max_requests = _env_int("ILIAS_CLI_MAX_REQUESTS", DEFAULT_MAX_REQUESTS)
+        self.max_response_bytes = _env_int("ILIAS_CLI_MAX_RESPONSE_BYTES", DEFAULT_MAX_RESPONSE_BYTES)
         self.interval = _env_float("ILIAS_CLI_REQUEST_INTERVAL", DEFAULT_REQUEST_INTERVAL)
         self._client = client or self._build_client()
         self._cookies = self.store.load()
@@ -262,6 +266,12 @@ class Fetcher:
                         response.headers.get("content-disposition")
                     )
                     is_html = content_type.startswith(("text/html", "application/xhtml"))
+                    length = response.headers.get("content-length")
+                    if length and length.isdigit() and int(length) > self.max_response_bytes:
+                        raise ResponseTooLargeError(
+                            f"{label}: Download überschreitet {self.max_response_bytes} Bytes (Content-Length, {safe_url(current)}).",
+                            hint="`ILIAS_CLI_MAX_RESPONSE_BYTES` erhöhen oder kleinere Datei wählen.",
+                        )
                     dest.parent.mkdir(parents=True, exist_ok=True)
                     part = dest.with_name(dest.name + ".part")
                     size = 0
@@ -270,12 +280,17 @@ class Fetcher:
                     try:
                         with open(part, "wb") as handle:
                             for chunk in response.iter_bytes():
+                                size += len(chunk)
+                                if size > self.max_response_bytes:
+                                    raise ResponseTooLargeError(
+                                        f"{label}: Download überschreitet {self.max_response_bytes} Bytes ({safe_url(current)}).",
+                                        hint="`ILIAS_CLI_MAX_RESPONSE_BYTES` erhöhen oder kleinere Datei wählen.",
+                                    )
                                 if len(head) < 8:
                                     head = (head + chunk)[:8]
                                 if is_html or status != 200:
                                     body.extend(chunk)
                                 handle.write(chunk)
-                                size += len(chunk)
                         # Harness-Fixtures liefern PDF-Bytes mit text/html; echte
                         # Dateien mit HTML-Inhalt tragen einen Dateinamen im Header.
                         looks_like_file = (
@@ -339,18 +354,52 @@ class Fetcher:
         if self.interval > 0:
             time.sleep(self.interval)
         try:
-            response = self._client.get(url)
+            with self._client.stream("GET", url) as response:
+                status = response.status_code
+                if status >= 500:
+                    raise NetworkError(
+                        f"{label}: Serverfehler HTTP {status} ({safe_url(url)}).",
+                        hint=f"Später erneut versuchen; `ilias status --instance {self.key}` prüft die Session.",
+                    )
+                if 300 <= status < 400:
+                    return httpx.Response(
+                        status_code=status,
+                        headers=response.headers,
+                        content=b"",
+                        request=response.request,
+                    )
+                body = self._read_capped_body(response, label)
+                return httpx.Response(
+                    status_code=status,
+                    headers=response.headers,
+                    content=body,
+                    request=response.request,
+                )
         except httpx.RequestError as exc:
             raise NetworkError(
                 f"{label}: Verbindung fehlgeschlagen ({type(exc).__name__}, {safe_url(url)}).",
                 hint=f"Erreichbarkeit von {self.base_url} prüfen (ggf. VPN).",
             ) from None
-        if response.status_code >= 500:
-            raise NetworkError(
-                f"{label}: Serverfehler HTTP {response.status_code} ({safe_url(url)}).",
-                hint=f"Später erneut versuchen; `ilias status --instance {self.key}` prüft die Session.",
+
+    def _read_capped_body(self, response: httpx.Response, label: str) -> bytes:
+        limit = self.max_response_bytes
+        length = response.headers.get("content-length")
+        if length and length.isdigit() and int(length) > limit:
+            response.close()
+            raise ResponseTooLargeError(
+                f"{label}: Antwort überschreitet {limit} Bytes (Content-Length, {safe_url(str(response.url))}).",
+                hint="`ILIAS_CLI_MAX_RESPONSE_BYTES` erhöhen oder kleineren Umfang wählen.",
             )
-        return response
+        buf = bytearray()
+        for chunk in response.iter_bytes():
+            buf.extend(chunk)
+            if len(buf) > limit:
+                response.close()
+                raise ResponseTooLargeError(
+                    f"{label}: Antwort überschreitet {limit} Bytes ({safe_url(str(response.url))}).",
+                    hint="`ILIAS_CLI_MAX_RESPONSE_BYTES` erhöhen oder kleineren Umfang wählen.",
+                )
+        return bytes(buf)
 
     def _classify(self, response: httpx.Response, label: str, expect_ref: int | None) -> IliasPage:
         return self._classify_html(

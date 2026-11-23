@@ -31,6 +31,7 @@ from .errors import (
     NotSupportedError,
     ParserError,
     PermissionDeniedError,
+    ResponseTooLargeError,
     SessionExpiredError,
 )
 from .models import (
@@ -91,6 +92,7 @@ __all__ = [
     "NotSupportedError",
     "ParserError",
     "PermissionDeniedError",
+    "ResponseTooLargeError",
     "Secret",
     "Section",
     "Service",
