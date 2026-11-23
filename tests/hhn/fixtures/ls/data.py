@@ -80,6 +80,15 @@ CONTAINERS: dict[int, list[tuple[str, int | None, list[dict]]]] = {
         ("Termine", 900184, [{"type": "file", "ref_id": 900381, "title": "Wochenplan Orientierung", "inline": True,
                               "props": ["pdf", "1.07 MB", "28. Sep 2026, 11:00"]}]),
     ],
+    # Issue #55: leerer Unterordner ohne .ilNoItems (Tests hängen ihn per extra_items an)
+    900249: [("Inhalt", None, [{"type": "fold", "ref_id": 900250, "title": "Coding Exercises"}])],
+    900250: [
+        ("Inhalt", None, [
+            {"type": "fold", "ref_id": 900251, "title": "Solutions"},
+            {"type": "file", "ref_id": 900390, "title": "Aufgabe 1", "props": ["pdf", "10 KB"]},
+        ]),
+    ],
+    900251: [],
 }
 
 # Magazin-Wurzel (ref_id=1): Kategorien, nur für den "keine Berechtigung"-Fall (darf nie gecrawlt werden)
