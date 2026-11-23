@@ -20,6 +20,7 @@ except ImportError:  # pragma: no cover - ältere Typer-Versionen
     from click.exceptions import UsageError as _UsageError  # type: ignore[no-redef]
 
 from ilias_core import debuglog
+from ilias_core import setup as setup_core
 from ilias_core.config import BACKEND_MOODLE, BUILTIN_INSTANCES
 from ilias_core.errors import AbortedError, CourseAmbiguousError, IliasError
 from ilias_core.models import (
@@ -33,6 +34,7 @@ from ilias_core.models import (
     MoodleLoginResult,
     MoodleStatusResult,
     SessionStatus,
+    SetupResult,
 )
 from ilias_core.secrets import Secret
 from ilias_core.version import __version__
@@ -224,6 +226,122 @@ def login(
         output.print_json(result.to_dict())
     else:
         output.print_login(result)
+
+
+@app.command()
+def setup(
+    list_instances: bool = typer.Option(
+        False, "--list", help="Verfügbare Instanzen anzeigen (kein Login)."
+    ),
+    filter_text: str | None = typer.Option(
+        None,
+        "--filter",
+        help=(
+            "Instanz-Liste filtern (case-insensitiver Teilstring); gilt für `--list` "
+            "und für die interaktive Auswahl."
+        ),
+    ),
+    instance: str | None = INSTANCE_OPTION,
+    username: str | None = typer.Option(
+        None, "--username", help="Benutzername (sonst aus config.toml oder Abfrage)."
+    ),
+    json_output: bool = JSON_OPTION,
+    debug: bool = DEBUG_OPTION,
+) -> None:
+    """Erst-Einrichtung: Instanz wählen, anmelden und Session speichern (Spec §3)."""
+
+    json_output = _json_output(json_output)
+    if list_instances:
+        infos = setup_core.list_instances(filter_text)
+        if json_output:
+            output.print_json({"instances": [info.to_json_dict() for info in infos]})
+        else:
+            output.print_instances(infos)
+        return
+
+    try:
+        result = _setup_run(instance, username, json_output, debug, filter_text)
+    except typer.Exit:
+        raise
+    except IliasError as exc:
+        raise _fail("setup", exc, json_output, None) from None
+    except typer.Abort:
+        raise _fail("setup", AbortedError(), json_output, None) from None
+    except KeyboardInterrupt:
+        raise _fail("setup", AbortedError(), json_output, None) from None
+    except Exception as exc:  # noqa: BLE001
+        raise _fail(
+            "setup", IliasError(f"Unerwarteter Fehler: {type(exc).__name__}"), json_output, None
+        ) from None
+    if json_output:
+        output.print_json(result.to_json_dict())
+    else:
+        output.print_setup(result)
+
+
+_NO_TTY_HINT = (
+    "Ohne Terminal: `ilias setup --instance <name> --username <name>` "
+    "und Passwort (+ Code) zeilenweise über stdin"
+)
+
+
+def _setup_run(
+    instance: str | None,
+    username: str | None,
+    json_output: bool,
+    debug: bool,
+    filter_text: str | None = None,
+) -> SetupResult:
+    """Geführte Erst-Einrichtung (Spec §3): Instanz, Benutzername, Passwort, Login, Config-Merge."""
+
+    from ilias_core.errors import ConfigError
+
+    if debug:
+        debuglog.enable()
+    interactive = sys.stdin.isatty()
+
+    if instance is None:
+        if not interactive:
+            raise ConfigError(
+                "Ohne Terminal muss die Instanz mit --instance angegeben werden.",
+                hint=_NO_TTY_HINT,
+            )
+        instance = prompts.choose_instance(setup_core.list_instances(filter_text))
+
+    service = open_service(instance)
+    debuglog.debug(
+        "Instanz %s, lms=%s, auth=%s, base_url=%s",
+        service.instance.key,
+        service.instance.lms,
+        service.instance.auth,
+        debuglog.redact_url(service.instance.base_url),
+    )
+    user = username
+    if not user:
+        stored = setup_core.stored_username(service.key)
+        if not interactive:
+            if not stored:
+                raise ConfigError(
+                    "Kein Benutzername bekannt.",
+                    hint=(
+                        f"Ohne Terminal: `ilias setup --instance {service.key} --username <name>` "
+                        "und Passwort (+ Code) zeilenweise über stdin"
+                    ),
+                )
+            user = stored
+        else:
+            user = prompts.ask_username(service.instance.username_label, default=stored)
+
+    password = prompts.ask_password()
+    otp_callback = prompts.ask_totp if service.backend.uses_totp else None
+    service.login(Credentials(username=user, password=Secret(password)), otp_callback)
+    config_file = setup_core.merge_config(service.key, user)
+    return SetupResult(
+        instance=service.key,
+        lms=service.instance.lms,
+        username=user,
+        config_path=str(config_file),
+    )
 
 
 @app.command()

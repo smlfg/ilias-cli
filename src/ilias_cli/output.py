@@ -28,6 +28,7 @@ from ilias_core.models import (
     MoodleLoginResult,
     MoodleStatusResult,
     SessionStatus,
+    SetupResult,
     UrlNode,
 )
 
@@ -39,6 +40,34 @@ out_console = Console(highlight=False, soft_wrap=True)
 
 def print_json(payload: dict[str, Any]) -> None:
     typer.echo(json.dumps(payload, ensure_ascii=False))
+
+
+def print_instances(infos: list) -> None:
+    table = Table(title="Verfügbare Instanzen", header_style="bold")
+    table.add_column("Schlüssel", no_wrap=True)
+    table.add_column("Name")
+    table.add_column("Stadt", no_wrap=True)
+    table.add_column("LMS", no_wrap=True)
+    table.add_column("Auth", no_wrap=True)
+    table.add_column("2FA", no_wrap=True)
+    for info in infos:
+        table.add_row(
+            escape(info.key),
+            escape(info.name),
+            escape(info.city),
+            escape(info.lms),
+            escape(info.auth),
+            "TOTP" if info.requires_totp else "—",
+        )
+    out_console.print(table)
+
+
+def print_setup(result: SetupResult) -> None:
+    out_console.print(
+        f"[green]Eingerichtet:[/green] {escape(result.instance)} als "
+        f"{escape(result.username)}. Neue Eingabe erst nötig, wenn die Session abläuft."
+    )
+    out_console.print(f"[dim]{result.config_path} · {result.timestamp}[/dim]")
 
 
 def print_login(result: LoginResult) -> None:

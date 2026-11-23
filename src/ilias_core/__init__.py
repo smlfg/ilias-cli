@@ -50,6 +50,7 @@ from .models import (
     MoodleStatusResult,
     Section,
     SessionStatus,
+    SetupResult,
     SiteInfo,
     UrlNode,
 )
@@ -98,6 +99,7 @@ __all__ = [
     "Service",
     "SessionExpiredError",
     "SessionStatus",
+    "SetupResult",
     "SiteInfo",
     "StoredSession",
     "TokenStore",
