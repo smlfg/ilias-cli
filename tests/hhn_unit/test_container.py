@@ -82,3 +82,46 @@ def test_structure_and_empty_detection():
     empty = '<div class="ilContainerBlock" id="bl_cntr_1"><div class="ilNoItems">leer</div></div>'
     assert parse_container(empty, "https://x") == []
     assert is_empty_container(empty) is True
+
+
+def test_empty_nested_folder_without_marker():
+    """Leerer Unterordner (Coding Exercises/Solutions) ohne .ilNoItems ist gültig."""
+
+    empty_solutions = """
+    <div class="il-layout-page">
+      <h1 class="il-page-content-header ilHeader">Solutions</h1>
+      <ul class="nav ilCollapsable" id="ilTab"><li class="active">Inhalt</li></ul>
+      <div id="ilContentContainer"><div id="il_center_col"></div></div>
+    </div>
+    """
+    assert is_empty_container(empty_solutions) is True
+    assert parse_container(empty_solutions, "https://x") == []
+    assert has_container_structure(empty_solutions) is False
+
+
+def test_empty_block_without_items_is_empty():
+    html = (
+        '<div id="ilContentContainer"><div class="ilContainerBlock" id="bl_cntr_1">'
+        '<div class="ilContainerBlockHeader"><h2 class="ilHeader ilContainerBlockHeader">'
+        "Inhalt</h2></div>"
+        '<div class="ilContainerItemsContainer"></div></div></div>'
+    )
+    blocks = parse_container(html, "https://x")
+    assert len(blocks) == 1 and blocks[0].name == "Inhalt" and blocks[0].items == []
+    assert is_empty_container(html) is True
+
+
+def test_alert_info_in_chrome_is_not_empty_container():
+    chrome = (
+        '<div class="alert alert-info" role="status">Hinweis im Rahmen</div>'
+        '<div id="ilContentContainer"><h1>Kurs</h1></div>'
+    )
+    assert is_empty_container(chrome) is False
+    assert is_empty_container('<div class="alert-info">Wartung</div>') is False
+
+
+def test_garbage_page_is_not_empty_container():
+    garbage = "<html><body><h1>Wartungsarbeiten</h1></body></html>"
+    assert is_empty_container(garbage) is False
+    assert has_container_structure(garbage) is False
+

@@ -61,9 +61,10 @@ def _e(text: str) -> str:
 
 @dataclass
 class HhnWorld(FakeWorld):
-    # normal | error503 | garbage | empty
+    # normal | error503 | garbage | empty | oversized (SEC-25-Test: sehr großer Body)
     membership_mode: str = "normal"
-    # ref_id -> normal | error500 | garbage | login_redirect | forbidden | public_view
+    oversized_padding: int = 200_000
+    # ref_id -> normal | error500 | garbage | login_redirect | forbidden | public_view | empty_bare
     container_modes: dict[int, str] = field(default_factory=dict)
     # ref_id -> zusätzliche Items im letzten Block (z. B. Zyklus 900202 -> 900201)
     extra_items: dict[int, list[dict]] = field(default_factory=dict)
@@ -251,6 +252,12 @@ class HhnWorld(FakeWorld):
                 handler._send(503, "<h1>503 Service Temporarily Unavailable</h1><hr><center>nginx</center>")
             elif self.membership_mode == "garbage":
                 handler._send(200, "<!DOCTYPE html><html><body><h1>Wartungsarbeiten</h1></body></html>")
+            elif self.membership_mode == "oversized":
+                pad = "x" * self.oversized_padding
+                handler._send(
+                    200,
+                    self.page("Meine Kurse und Gruppen", self.membership_html() + f'<div id="pad" aria-hidden="true">{pad}</div>'),
+                )
             else:
                 handler._send(200, self.page("Meine Kurse und Gruppen", self.membership_html()))
             return True
@@ -272,6 +279,9 @@ class HhnWorld(FakeWorld):
             elif mode == "public_view":
                 # 200, aber öffentliche Ansicht: Metabar mit Anmelde-Link statt Abmelden, Kategorien
                 handler._send(200, self.page("Magazin", self.root_html(), logged_in=False))
+            elif mode == "empty_bare":
+                # Leerer Ordner ohne .ilNoItems (Issue #55): Chrome + leere Mitte
+                handler._send(200, self.page(self.title_of(ref), "", tabs=ref))
             elif mode == "forbidden" or not self._known_container(ref):
                 # HHN: keine Berechtigung/unbekannte ref -> 302 auf die Wurzel mit Fehler-Alert + Kategorien
                 handler._redirect(self._repo_url(1))

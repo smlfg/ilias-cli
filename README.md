@@ -1,9 +1,9 @@
 # ilias-cli
 
-> **Status: Beta (0.x).** Getestet mit Fixtures und Mocks (326 Tests grün). Ein Live-Test an der
-> HHN steht noch aus; Befehle und Ausgaben können sich vor 1.0 ändern.
+> **Status: Beta (0.x).** Getestet mit Fixtures und lokalen Fake-Servern. Ein Live-Test an der
+> HHN mit einem echten Account steht noch aus; Befehle und Ausgaben können sich vor 1.0 ändern.
 >
-> Installation: `uv tool install ilias-cli` oder `pipx install ilias-cli`, danach `ilias --help`.
+> Voraussetzung: Python 3.11 oder neuer.
 
 CLI (später MCP-Server) für **ILIAS** (Hochschule Heilbronn, Uni Mannheim) und **Moodle**
 (Hochschule Mannheim). Anforderungen: [ANFORDERUNGEN.md](ANFORDERUNGEN.md), Vertrag:
@@ -25,6 +25,52 @@ TOTP-Code. `ls` nimmt den Kursnamen (oder Kursnummer/ID) positional. `download` 
 Kurs, Zielordner und Dateianzahl und fragt im Terminal `Download verbindlich? [j/N]`
 (Default Nein); erst nach `j` wird lokal geschrieben.
 
+## Für Erstnutzer
+
+Keine `config.toml` von Hand anlegen. Ziel: nach der Installation die eigenen Kurse sehen.
+
+**Installation.** Aus diesem Repository: `pipx install git+https://github.com/smlfg/ilias-cli`
+(oder `uv tool install git+https://github.com/smlfg/ilias-cli`). Auf PyPI liegt derzeit
+`ilias-cli` 0.1.0 (`uv tool install ilias-cli` / `pipx install ilias-cli`); diese
+veröffentlichte Version enthält `ilias setup` noch nicht und reicht für `login`,
+`courses` und `ls`. Sobald eine neuere Version auf PyPI liegt, ist der PyPI-Weg kürzer.
+
+Getestet in der Entwicklung: Linux (Python 3.11+), Installation im lokalen venv und der
+dokumentierte `pipx`-Git-Weg. macOS und Windows sind hier nicht geprüft; ein fertiger
+Installer (`.msi`/Homebrew-Cask) existiert nicht. Prüfen: `ilias --help` endet mit Exit 0.
+
+**Einrichten.** `ilias setup --list` zeigt die eingebauten Hochschulen (`hhn`,
+`uni-mannheim`, `hs-mannheim`). `ilias setup` wählt interaktiv die Hochschule, fragt
+Benutzername und Passwort verdeckt ab, bei der HHN zusätzlich den TOTP-Code (höchstens
+drei Versuche) und speichert Session plus nicht-geheime Config. Ohne Terminal:
+
+    ilias setup --instance hhn --username DEIN.NAME --json
+
+Passwort und ggf. Code zeilenweise auf stdin. Danach `ilias courses`,
+`ilias ls "Name deines Kurses"` und `ilias logout`. Agenten hängen `--json` an
+(oder nutzen stdout ohne TTY). Wer `setup` noch nicht hat (PyPI 0.1.0), nimmt
+`ilias login`; die Hochschule steht dann mit `--instance` an jedem Befehl.
+
+`ilias setup` schreibt nur die Standard-Instanz und den Benutzernamen nach
+`~/.config/ilias-cli/config.toml`. Passwort, TOTP-Secret und Cookies stehen nie in der
+Config und nie in Logs. Die Session liegt im Schlüsselbund oder in
+`session-<instanz>.json` mit Rechten `0600`.
+
+**Häufige Fehler**
+
+| Lage | Nächster Schritt |
+|---|---|
+| `No such command 'setup'` | Neuere Version vom GitHub-Repo installieren, oder `ilias login` nutzen. |
+| Exit 1, falsches Passwort | Ein Versuch, nichts gespeichert. Daten prüfen, dann `setup` bzw. `login` erneut. |
+| Exit 1, TOTP dreimal falsch | Neuer Anlauf mit einem aktuellen Code (HHN). |
+| Exit 2, nicht eingeloggt | Zuerst `ilias setup` oder `ilias login`. |
+| Exit 3, Session abgelaufen | Erneut `ilias login` (oder `ilias setup`). Kein automatischer Re-Login. |
+| Exit 4, Netzwerk | VPN/Netz prüfen, später erneut versuchen. |
+| Kurs nicht gefunden / mehrere Treffer | Genaueren Namen oder die ID aus `ilias courses` verwenden. |
+
+`ilias doctor` (Diagnose-Befehl) und ein begleiteter Erstsemester-Pilot sind **noch nicht
+umgesetzt**. Eine Desktop- oder Web-Oberfläche (V2) ist nicht Teil dieser CLI.
+
 ## Instanzen
 
 `ilias_core` hat ein Backend pro Plattform (`ilias_core.backends`: `IliasBackend`,
@@ -32,9 +78,9 @@ Kurs, Zielordner und Dateianzahl und fragt im Terminal `Download verbindlich? [j
 
 | `--instance` | LMS | Login | Befehle |
 |---|---|---|---|
-| `hhn` (Default) | ILIAS | OIDC/Keycloak (+ TOTP) | login, status, logout, courses, ls, **download** |
-| `uni-mannheim` | ILIAS | SAML/Shibboleth | login, status, logout, courses, ls, download (ungetestet) |
-| `hs-mannheim` | Moodle | Webservice-Token (`moodle_mobile_app`) | login, status, logout, courses, ls |
+| `hhn` (Default) | ILIAS | OIDC/Keycloak (+ TOTP) | setup, login, status, logout, courses, ls, **download** |
+| `uni-mannheim` | ILIAS | SAML/Shibboleth | setup, login, status, logout, courses, ls, download (ungetestet) |
+| `hs-mannheim` | Moodle | Webservice-Token (`moodle_mobile_app`) | setup, login, status, logout, courses, ls |
 
 Jedes Profil lässt sich in `~/.config/ilias-cli/config.toml` (bzw.
 `$ILIAS_CLI_CONFIG_DIR/config.toml`) unter `[instances.<key>]` überschreiben oder neu
@@ -42,6 +88,7 @@ anlegen (`lms = "ilias" | "moodle"`, `base_url`, bei ILIAS zusätzlich `client_i
 `download` ist derzeit nur auf ILIAS-Instanzen verfügbar (Moodle: nicht unterstützt).
 
 ```bash
+ilias setup --instance hhn                 # Erst-Einrichtung HHN
 ilias login  --instance hhn                 # ILIAS HHN
 ilias login  --instance hs-mannheim         # Moodle: Benutzername + Passwort (verdeckt)
 ilias status --instance hs-mannheim --json

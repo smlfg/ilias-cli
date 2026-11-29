@@ -31,6 +31,7 @@ from .errors import (
     NotSupportedError,
     ParserError,
     PermissionDeniedError,
+    ResponseTooLargeError,
     SessionExpiredError,
 )
 from .models import (
@@ -49,6 +50,7 @@ from .models import (
     MoodleStatusResult,
     Section,
     SessionStatus,
+    SetupResult,
     SiteInfo,
     UrlNode,
 )
@@ -91,11 +93,13 @@ __all__ = [
     "NotSupportedError",
     "ParserError",
     "PermissionDeniedError",
+    "ResponseTooLargeError",
     "Secret",
     "Section",
     "Service",
     "SessionExpiredError",
     "SessionStatus",
+    "SetupResult",
     "SiteInfo",
     "StoredSession",
     "TokenStore",

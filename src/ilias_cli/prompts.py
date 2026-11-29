@@ -10,10 +10,12 @@ import sys
 
 import typer
 
-from ilias_core.errors import AbortedError
+from ilias_core.errors import AbortedError, ConfigError
 
 
-def ask_username(label: str = "Benutzername") -> str:
+def ask_username(label: str = "Benutzername", default: str | None = None) -> str:
+    if default:
+        return typer.prompt(label, default=default, err=True)
     return typer.prompt(label, err=True)
 
 
@@ -91,3 +93,50 @@ def ask_yes_no(question: str, *, default: bool = False) -> bool:
     if not answer:
         return default
     return answer in ("j", "ja", "y", "yes")
+
+
+def choose_instance(infos: list) -> str:
+    """Interaktive Instanz-Auswahl mit Filter (Spec §3.2)."""
+
+    from ilias_core.setup import filter_instances
+
+    if not infos:
+        raise ConfigError(
+            "Keine passende Instanz gefunden.",
+            hint="`ilias setup --list` zeigt alle Instanzen; dann `ilias setup --instance <key>`.",
+        )
+
+    current = list(infos)
+    while True:
+        _print_instance_choices(current)
+        if len(current) == 1:
+            return current[0].key
+
+        answer = typer.prompt("Auswahl (Nummer oder Filter)", default="", show_default=False, err=True)
+        answer = answer.strip()
+        if not answer:
+            typer.echo(
+                f"Mehrere Treffer ({len(current)}): bitte eine Nummer wählen oder weiter filtern.",
+                err=True,
+            )
+            continue
+        if answer.isdigit():
+            index = int(answer) - 1
+            if 0 <= index < len(current):
+                return current[index].key
+            typer.echo(f"Ungültige Nummer {answer}: bitte 1 bis {len(current)} wählen.", err=True)
+            continue
+        matched = {info.key for info in filter_instances(answer)}
+        filtered = [info for info in current if info.key in matched]
+        if filtered:
+            current = filtered
+        else:
+            typer.echo(f"Keine Instanz passt auf {answer!r}.", err=True)
+
+
+def _print_instance_choices(infos: list) -> None:
+    typer.echo("Verfügbare Instanzen:", err=True)
+    for index, info in enumerate(infos, start=1):
+        marker = f"{info.name} ({info.city}), {info.lms}"
+        typer.echo(f"  {index}) {info.key} – {marker}", err=True)
+
