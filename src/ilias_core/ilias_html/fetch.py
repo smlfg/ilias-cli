@@ -110,6 +110,32 @@ def safe_url(url: str) -> str:
     return f"{parts.scheme}://{parts.netloc}{parts.path}" if parts.scheme else parts.path
 
 
+def join_base_url(base_url: str, url: str) -> str:
+    """Pfad oder relative URL gegen ``base_url`` auflösen – Pfad-Präfix bleibt erhalten.
+
+    ``base_url`` darf laut INTERFACE.md §4 einen Pfad-Präfix haben (``https://host/ilias``).
+    Ein absoluter Pfad wie ``/ilias.php`` wird deshalb zu ``https://host/ilias/ilias.php``
+    und nicht (wie bei ``urljoin``) zu ``https://host/ilias.php``. Absolute URLs bleiben
+    unverändert; enthält ein Pfad den Präfix bereits, wird er nicht verdoppelt.
+    """
+
+    if not url:
+        return base_url
+    parts = urlsplit(url)
+    if parts.scheme or parts.netloc:
+        return url  # absolute URL: nichts zu präfixen
+    base = urlsplit(base_url)
+    if not base.scheme or not base.netloc:
+        return urljoin(base_url.rstrip("/") + "/", url)
+    base_path = base.path.rstrip("/")
+    origin = f"{base.scheme}://{base.netloc}"
+    if url.startswith("/"):
+        if base_path and (url == base_path or url.startswith(base_path + "/")):
+            return origin + url  # Pfad enthält den Präfix bereits
+        return f"{origin}{base_path}{url}"
+    return urljoin(f"{origin}{base_path}/", url)
+
+
 class DownloadedFile:
     """Ergebnis eines Datei-Downloads (Pfad, Bytes, Typ, Dateiname laut Server)."""
 
@@ -192,7 +218,7 @@ class Fetcher:
 
     # -- Anfrage --------------------------------------------------------
     def get(self, url: str, *, label: str = "Seite", expect_ref: int | None = None) -> IliasPage:
-        current = urljoin(self.base_url + "/", url)
+        current = join_base_url(self.base_url, url)
         for _ in range(MAX_REDIRECTS + 1):
             response = self._send(current, label)
             status = response.status_code
@@ -224,7 +250,7 @@ class Fetcher:
         from pathlib import Path
 
         dest = Path(dest)
-        current = urljoin(self.base_url + "/", url)
+        current = join_base_url(self.base_url, url)
         for _ in range(MAX_REDIRECTS + 1):
             self._count(label)
             try:
