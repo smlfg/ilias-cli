@@ -66,7 +66,7 @@ werden).
 | 2 | Nicht eingeloggt (keine gespeicherte Session) |
 | 3 | Session abgelaufen (Redirect auf `login.php`/Login-Formular). **Kein** automatischer Re-Login |
 | 4 | Netzwerk-/Serverfehler (Verbindung fehlgeschlagen, HTTP ≥ 500) |
-| 5 | Parser-Fehler (unerwartetes HTML, z. B. kein Keycloak-Formular) |
+| 5 | Parser-Fehler (unerwartetes HTML, z. B. kein Keycloak-Formular; auch: Antwort über der harten Byte-Obergrenze `response_too_large`) |
 | 130 | Abbruch per Strg+C (kein Traceback) |
 
 Die Codes 0–5 bleiben unverändert. `N` auf die Download-Bestätigung ist eine bewusste
@@ -81,8 +81,10 @@ Ablehnung und endet mit 0; ein fehlendes TTY ohne `--confirm` bricht mit 1 ab.
   **nur** die URL, nicht `ILIAS_CLI_CONFIG_DIR`, Client-ID oder Session-Pfad. Damit laufen
   UX-Gate und Akzeptanztests gegen einen Fake-Server.
 - Weitere Env: `ILIAS_CLI_CONFIG_DIR` (Konfigurationsordner), `ILIAS_CLI_REQUEST_INTERVAL`
-  (Sekunden zwischen Requests, Default 1) und `ILIAS_CLI_MAX_REQUESTS` (Crawl-Obergrenze,
-  Default 300). Ungültige Zahlen werden ohne Traceback ignoriert bzw. als Fehler gemeldet.
+  (Sekunden zwischen Requests, Default 1), `ILIAS_CLI_MAX_REQUESTS` (Crawl-Obergrenze,
+  Default 300) und `ILIAS_CLI_MAX_RESPONSE_BYTES` (harte Byte-Obergrenze pro Seitenabruf,
+  Default 10 MiB; überschritten → Exit 5 `response_too_large`, keine Teilausgabe).
+  Ungültige Zahlen werden ohne Traceback ignoriert bzw. als Fehler gemeldet.
 - Dateien, die das Tool schreibt (z. B. Session-Fallback), liegen in `$ILIAS_CLI_CONFIG_DIR` bzw. `~/.config/ilias-cli/`, **nie** im Arbeitsverzeichnis.
 - Defaults (HHN), wenn keine Datei existiert: `https://ilias.hs-heilbronn.de`, `iliashhn`.
 - Datumsabhängige Befehle (derzeit keine) nutzen `ILIAS_CLI_HEUTE=JJJJ-MM-TT` nur für

@@ -101,7 +101,7 @@ ilias setup --list [--filter TEXT] [--json]
 - **Kein Keep-Alive-Daemon** in dieser Runde. Optional später: `ilias status` als Cron-Ping, falls die Messung eine reine Leerlauf-Grenze zeigt (§9).
 
 ### 4.3 Nur lesen
-`courses`/`ls` senden nur `GET`, eigener User-Agent `ilias-cli/<version>`, höchstens ~1 Request/s (N2). Die Pause ist per `ILIAS_CLI_REQUEST_INTERVAL` (Sekunden, Default `1.0`) einstellbar; die Tests setzen `0`.
+`courses`/`ls` senden nur `GET`, eigener User-Agent `ilias-cli/<version>`, höchstens ~1 Request/s (N2). Die Pause ist per `ILIAS_CLI_REQUEST_INTERVAL` (Sekunden, Default `1.0`) einstellbar; die Tests setzen `0`. Pro Seitenabruf gilt eine harte Byte-Obergrenze `ILIAS_CLI_MAX_RESPONSE_BYTES` (Default 10 MiB, SEC-25): wird sie überschritten, bricht der Abruf ab mit Exit 5 `response_too_large` — die Seite wird **nicht** teilweise weitergegeben.
 
 ### 4.4 Abgelaufen und nicht eingeloggt
 | Lage | Erkennung | Exit / `error.code` |
@@ -214,7 +214,7 @@ Commit-Nachricht: `HHN S<n>: <Thema> (<modell>) – tests/hhn: X passed / Y fail
 Danach Live-Test durch IliasCLI/MCP mit `loop/test_hhn.sh` (der Inhaber tippt einmal den Code), dann Bugfix-Runde gegen die Live-Befunde (≤ 40 min, neue Regressionstests mit **synthetischen** Fixtures, die den Live-Fehler nachbilden).
 
 ## 11. Tests in diesem Branch
-- `tests/hhn/fake_hhn.py`: erweitert den Keycloak-+TOTP-Fake von `main` um „Meine Kurse und Gruppen“, Favoriten-Dashboard, Kurs-/Ordner-/Gruppenseiten, `/go/<typ>/<ref>`- und `goto.php`-Redirects und Fehlermodi (`membership_mode`; `container_modes`: `error500`, `garbage`, `login_redirect`, `forbidden`, `public_view`; `extra_items` für Zyklen; `endless_chain` für das Request-Limit). Seit 08.10. mit derselben Struktur (Tags, Klassen, ids, data-Attribute) wie die echten HHN-Seiten (§13), aber mit ausgedachten Inhalten (ref_ids 900101 ff.).
+- `tests/hhn/fake_hhn.py`: erweitert den Keycloak-+TOTP-Fake von `main` um „Meine Kurse und Gruppen“, Favoriten-Dashboard, Kurs-/Ordner-/Gruppenseiten, `/go/<typ>/<ref>`- und `goto.php`-Redirects und Fehlermodi (`membership_mode`; `container_modes`: `error500`, `garbage`, `login_redirect`, `forbidden`, `public_view`, `oversized`; `extra_items` für Zyklen; `endless_chain` für das Request-Limit; `oversized` für die Byte-Obergrenze, SEC-25). Seit 08.10. mit derselben Struktur (Tags, Klassen, ids, data-Attribute) wie die echten HHN-Seiten (§13), aber mit ausgedachten Inhalten (ref_ids 900101 ff.).
 - Daten getrennt nach Funktion: `tests/hhn/fixtures/courses/data.py` (Mitgliedschaften, S6) und `tests/hhn/fixtures/ls/data.py` (Container-Inhalte, S7/S8); `fake_hhn.py` rendert beide.
 - Tests pro Funktion (jeder Bau-Lauf prüft nur seine Dateien):
 
@@ -295,6 +295,8 @@ Live nicht gesehen. Regel nach ILIAS-Standard: Sitzungen nicht aufklappen (`expa
 
 ### 13.8 Crawl-Schutz
 Rekursion nur in `fold`/`grp` der aktuellen Liste, nie in `cat`, `root` oder fremde `crs`. visited-Set über ref_id (`test_ls_cyclic_folders_terminate`), harte Obergrenze `ILIAS_CLI_MAX_REQUESTS` (Default 300) → Exit 5 `crawl_limit` ohne Teilausgabe (`test_ls_request_limit_exit5`).
+
+Harte Byte-Obergrenze pro Seitenabruf (SEC-25): `ILIAS_CLI_MAX_RESPONSE_BYTES` (Default 10 MiB). Eine übergroße Antwort bricht den Abruf ab mit Exit 5 `response_too_large`; die Seite wird nicht teilweise geparst oder ausgegeben (`tests/hhn_unit/test_fetch_response_limit.py`, Fake-Server-Modus `oversized`).
 
 ### 13.9 Text
 Titel und Suchbegriffe NFC-normalisieren (`unicodedata.normalize("NFC", …)`), Entities dekodieren, Leerraum normalisieren, nie kürzen (`test_ls_titles_nfc_normalized`).
