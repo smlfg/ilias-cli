@@ -74,7 +74,7 @@ Ablehnung und endet mit 0; ein fehlendes TTY ohne `--confirm` bricht mit 1 ab.
 „Nicht eingeloggt“ bleibt 2.
 
 ## 4. Konfiguration
-- Datei `config.toml` mit `base_url` (z. B. `https://ilias.hs-heilbronn.de`, darf einen Pfad-Präfix haben wie `https://host/ilias`) und `client_id` (z. B. `iliashhn`).
+- Datei `config.toml` mit `base_url` (z. B. `https://ilias.hs-heilbronn.de`, darf einen Pfad-Präfix haben wie `https://host/ilias`) und `client_id` (z. B. `iliashhn`). Der Pfad-Präfix gilt für alle Befehle, die ILIAS abfragen (`login`, `status`, `courses`, `ls`, `download`): Der Pfad `/ilias` steht bei jedem Request vor dem ILIAS-Pfad, z. B. `https://host/ilias/ilias.php`.
 - Ort: `$ILIAS_CLI_CONFIG_DIR/config.toml`, sonst `~/.config/ilias-cli/config.toml` (`~` = `$HOME`).
 - **Basis-URL per Env:** `ILIAS_CLI_BASE_URL` überschreibt die `base_url` der aktiven
   Instanz (nach `--instance`/config.toml, vor dem eingebauten Default). Sie ersetzt
