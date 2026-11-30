@@ -332,3 +332,40 @@ def test_base_url_with_path_prefix(tmp_path):
     from .conftest import assert_no_external_network
 
     assert_no_external_network(h)
+
+
+def test_base_url_path_prefix_kept_for_html_commands(tmp_path):
+    """N7: courses/ls/download nutzen denselben Pfad-Präfix wie login/status (Issue #41).
+
+    Vor dem Fix verlor ``urljoin(base_url + "/", "/ilias.php?…")`` den Präfix: die Anfragen
+    gingen an ``/ilias.php`` statt ``/ilias/ilias.php`` (``courses`` endete mit Exit 5).
+    """
+    from hhn.conftest import HhnHarness
+    from hhn.fake_hhn import HhnWorld
+
+    w = HhnWorld(username=USERNAME, password=PASSWORD, totp=TOTP, ilias_prefix="/ilias").start()
+    try:
+        h = HhnHarness(tmp_path, w)
+        r = h.login()
+        assert r.exit_code == 0, str(r)
+        c = h.run("courses", "--json")
+        assert c.exit_code == 0, str(c)
+        tree = h.run("ls", "900101", "--json")
+        assert tree.exit_code == 0, str(tree)
+        d = h.run("download", "900101", "900301", "-o", "dl", "--confirm", "--json")
+        assert d.exit_code == 0, str(d)
+    finally:
+        w.stop()
+    membership = [
+        rec
+        for rec in w.requests
+        if rec.server == "ilias"
+        and rec.query.get("baseClass", [""])[0].lower() == "ilmembershipoverviewgui"
+    ]
+    assert membership, "kein Request auf die Kursübersicht"
+    assert membership[-1].path == "/ilias/ilias.php", membership[-1].path
+    paths = [rec.path for rec in w.requests if rec.server == "ilias"]
+    assert all(path.startswith("/ilias/") for path in paths), paths
+    from .conftest import assert_no_external_network
+
+    assert_no_external_network(h)
