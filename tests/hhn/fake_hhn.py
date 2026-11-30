@@ -61,15 +61,17 @@ def _e(text: str) -> str:
 
 @dataclass
 class HhnWorld(FakeWorld):
-    # normal | error503 | garbage | empty
+    # normal | error503 | garbage | empty | oversized (SEC-25: übergroße Seite)
     membership_mode: str = "normal"
-    # ref_id -> normal | error500 | garbage | login_redirect | forbidden | public_view
+    # ref_id -> normal | error500 | garbage | login_redirect | forbidden | public_view | oversized
     container_modes: dict[int, str] = field(default_factory=dict)
+    # Größe der Füllbytes für "oversized"-Seiten (SEC-25-Test)
+    oversized_bytes: int = 200_000
     # ref_id -> zusätzliche Items im letzten Block (z. B. Zyklus 900202 -> 900201)
     extra_items: dict[int, list[dict]] = field(default_factory=dict)
     # Startkurs 900101 bekommt einen Ordner in einen endlosen Ordner-Kanal (Crawl-Limit-Test)
     endless_chain: bool = False
-    # F5: ref_id -> normal | forbidden | html | error500 | login_redirect
+    # F5: ref_id -> normal | forbidden | html | error500 | login_redirect | oversized
     file_modes: dict[int, str] = field(default_factory=dict)
     # F5: ref_id -> Version (ändert Inhalt; Tests zählen Downloads über requests)
     file_versions: dict[int, int] = field(default_factory=dict)
@@ -148,7 +150,11 @@ class HhnWorld(FakeWorld):
         handler.send_header("Content-Disposition", "attachment; filename*=UTF-8''" + urllib.parse.quote(name))
         handler.end_headers()
         if handler.command != "HEAD":
-            handler.wfile.write(data)
+            try:
+                handler.wfile.write(data)
+            except (BrokenPipeError, ConnectionResetError):
+                # Der Client hat abgebrochen (harte Byte-Obergrenze, SEC-25).
+                pass
 
     def handle_file(self, handler, rec: RecordedRequest, ref: int, valid: bool) -> None:
         if not valid:
@@ -164,6 +170,9 @@ class HhnWorld(FakeWorld):
             handler._send(500, "<h1>500 Internal Server Error</h1>")
         elif mode == "html":
             handler._send(200, self.page("Info", "<p>Infoseite statt Datei</p>"))
+        elif mode == "oversized":
+            # SEC-25: HTML-Antwort über der harten Byte-Obergrenze
+            handler._send(200, self.page("Info", self._padding()))
         elif ref == 900312:
             handler._redirect(f"{self.ilias_base}/data/hhn/ilFile/{ref}/blatt.pdf?il_wac_token=abc&il_wac_ttl=3")
         else:
@@ -251,6 +260,12 @@ class HhnWorld(FakeWorld):
                 handler._send(503, "<h1>503 Service Temporarily Unavailable</h1><hr><center>nginx</center>")
             elif self.membership_mode == "garbage":
                 handler._send(200, "<!DOCTYPE html><html><body><h1>Wartungsarbeiten</h1></body></html>")
+            elif self.membership_mode == "oversized":
+                # SEC-25: Seite über der harten Byte-Obergrenze
+                handler._send(
+                    200,
+                    self.page("Meine Kurse und Gruppen", self.membership_html() + self._padding()),
+                )
             else:
                 handler._send(200, self.page("Meine Kurse und Gruppen", self.membership_html()))
             return True
@@ -269,6 +284,9 @@ class HhnWorld(FakeWorld):
                 handler._send(500, "<h1>500 Internal Server Error</h1>")
             elif mode == "garbage":
                 handler._send(200, "<!DOCTYPE html><html><body><p>Unerwartete Seite</p></body></html>")
+            elif mode == "oversized":
+                # SEC-25: Seite über der harten Byte-Obergrenze
+                handler._send(200, self.page(self.title_of(ref), self.container_html(ref) + self._padding()))
             elif mode == "public_view":
                 # 200, aber öffentliche Ansicht: Metabar mit Anmelde-Link statt Abmelden, Kategorien
                 handler._send(200, self.page("Magazin", self.root_html(), logged_in=False))
@@ -297,6 +315,10 @@ class HhnWorld(FakeWorld):
 
     def _uid(self) -> str:
         return f"il_ui_fw_testid{next(self._ids):05d}"
+
+    def _padding(self) -> str:
+        """Füll-Bytes für übergroße Fake-Seiten (SEC-25-Test)."""
+        return '<div id="il-fake-padding" aria-hidden="true">' + ("x" * self.oversized_bytes) + "</div>"
 
     def metabar(self, logged_in: bool) -> str:
         b = self.ilias_base

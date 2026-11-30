@@ -288,6 +288,14 @@ def _make_handler(world: FakeWorld, server_name: str):
         def log_message(self, *args):  # still
             pass
 
+        def handle_one_request(self):
+            try:
+                super().handle_one_request()
+            except (BrokenPipeError, ConnectionResetError):
+                # Der Client hat abgebrochen (z. B. harte Byte-Obergrenze,
+                # SEC-25) - erwartet, kein Fehler des Fakes.
+                self.close_connection = True
+
         # -- infra --
         def _record(self, body: bytes) -> RecordedRequest:
             parsed = urllib.parse.urlsplit(self.path)
@@ -324,7 +332,12 @@ def _make_handler(world: FakeWorld, server_name: str):
                 self.send_header(k, v)
             self.end_headers()
             if self.command != "HEAD":
-                self.wfile.write(data)
+                try:
+                    self.wfile.write(data)
+                except (BrokenPipeError, ConnectionResetError):
+                    # Der Client hat die Verbindung geschlossen (z. B. harte
+                    # Byte-Obergrenze, SEC-25) - das ist erwartet, kein Fehler.
+                    pass
 
         def _redirect(self, location: str, headers: list[tuple[str, str]] | None = None):
             self._send(302, "", [("Location", location)] + (headers or []))

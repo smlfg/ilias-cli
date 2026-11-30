@@ -119,3 +119,13 @@ def test_courses_garbage_html_exit5(logged_in: HhnHarness):
     r = logged_in.run("courses", "--json")
     err_json(r, 5, "parse_error")
     assert "Traceback" not in r.stderr
+
+
+def test_courses_response_limit_exit5(logged_in: HhnHarness):
+    """SEC-25: harte Byte-Obergrenze pro Seitenabruf -> Exit 5 response_too_large, keine Teilausgabe."""
+    logged_in.world.membership_mode = "oversized"
+    logged_in.extra_env = {"ILIAS_CLI_MAX_RESPONSE_BYTES": "4096"}
+    r = logged_in.run("courses", "--json")
+    data = err_json(r, 5, "response_too_large")
+    assert "courses" not in data
+    assert "Traceback" not in r.stderr
