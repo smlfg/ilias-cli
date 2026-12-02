@@ -139,10 +139,31 @@ def has_container_structure(html: str) -> bool:
 
 
 def is_empty_container(html: str) -> bool:
-    """Leerer Kurs/Ordner mit Leer-Hinweis (``.ilNoItems``/``.alert-info``)."""
+    """Leerer Kurs/Ordner: Leer-Hinweis oder gültiger Container ohne Objekte.
+
+    ``.ilNoItems``/``.alert-info`` zählen nur im Hauptinhalt, falls
+    ``#ilContentContainer`` vorhanden ist (ein Hinweis im Seitenrahmen ist
+    kein leerer Ordner). Ohne diese Marker gilt eine Repository-Seite
+    (Tabs + Seitenkopf oder ein ``.ilContainerBlock``) ohne Listeneinträge
+    ebenfalls als leer — nicht als fehlende Struktur.
+    """
 
     soup = BeautifulSoup(html, "html.parser")
-    return any(soup.select_one(selector) is not None for selector in EMPTY_SELECTORS)
+    content = soup.select_one("#ilContentContainer")
+    if content is not None:
+        if any(content.select_one(selector) is not None for selector in EMPTY_SELECTORS):
+            return True
+    elif soup.select_one(".ilNoItems") is not None:
+        return True
+    else:
+        return False
+    if content.select(ITEM_SELECTOR):
+        return False
+    if content.select_one(BLOCK_SELECTOR) is not None:
+        return True
+    has_tabs = soup.select_one("#ilTab, ul.nav.ilCollapsable, .ilTabsContentOuter") is not None
+    has_header = soup.select_one("h1.ilHeader, h1.il-page-content-header, .il-page-content-header") is not None
+    return has_tabs and has_header
 
 
 def parse_container(html: str, base_url: str = "") -> list[ContainerBlock]:
