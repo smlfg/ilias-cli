@@ -63,7 +63,7 @@ def _e(text: str) -> str:
 class HhnWorld(FakeWorld):
     # normal | error503 | garbage | empty
     membership_mode: str = "normal"
-    # ref_id -> normal | error500 | garbage | login_redirect | forbidden | public_view
+    # ref_id -> normal | error500 | garbage | login_redirect | forbidden | public_view | empty_bare
     container_modes: dict[int, str] = field(default_factory=dict)
     # ref_id -> zusätzliche Items im letzten Block (z. B. Zyklus 900202 -> 900201)
     extra_items: dict[int, list[dict]] = field(default_factory=dict)
@@ -272,6 +272,9 @@ class HhnWorld(FakeWorld):
             elif mode == "public_view":
                 # 200, aber öffentliche Ansicht: Metabar mit Anmelde-Link statt Abmelden, Kategorien
                 handler._send(200, self.page("Magazin", self.root_html(), logged_in=False))
+            elif mode == "empty_bare":
+                # Leerer Ordner ohne .ilNoItems (Issue #55): Chrome + leere Mitte
+                handler._send(200, self.page(self.title_of(ref), "", tabs=ref))
             elif mode == "forbidden" or not self._known_container(ref):
                 # HHN: keine Berechtigung/unbekannte ref -> 302 auf die Wurzel mit Fehler-Alert + Kategorien
                 handler._redirect(self._repo_url(1))
